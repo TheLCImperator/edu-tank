@@ -3,9 +3,13 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const { WebSocketServer } = require("./ws-lite");
 
 const PORT = process.env.PORT || 3002;
+// Admin key: set your own with  ADMIN_KEY=yourSecret node server.js
+const ADMIN_KEY = process.env.ADMIN_KEY || crypto.randomBytes(6).toString("hex");
+if (!process.env.ADMIN_KEY) console.log("Admin key (random this run): " + ADMIN_KEY);
 const QUIZ_TIME = 25000;
 const MAX_PLAYERS = 12;
 const T0 = Date.now();
@@ -180,10 +184,31 @@ const TANKS = [
  {n:"Juggernaut",c:"#8b1e2d",a:"#ff6f7f",sh:"hex",bar:3,sz:60,lv:12,hp:320,sp:150,fr:120,dm:10,rg:550,ab:{n:"Shockwave",cd:9000,ring:[16,12,500],sh:1000}},
  {n:"Valkyrie",c:"#e0c040",a:"#fff6b0",sh:"tri",bar:2,sz:42,lv:13,hp:140,sp:270,fr:85,dm:9,rg:700,ab:{n:"Soar",cd:6000,dash:300,heal:40}},
  {n:"Overlord",c:"#222a44",a:"#7a8cff",sh:"circ",bar:2,sz:46,lv:14,hp:170,sp:235,fr:110,dm:11,rg:700,ab:{n:"Death Beam",cd:9000,beam:7}},
- {n:"Omega",c:"#f2f2f2",a:"#ffd700",sh:"hex",bar:3,sz:54,lv:15,hp:300,sp:220,fr:80,dm:12,rg:750,ab:{n:"Annihilate",cd:12000,beam:9,sh:2500}}
+ {n:"Omega",c:"#f2f2f2",a:"#ffd700",sh:"hex",bar:3,sz:54,lv:15,hp:300,sp:220,fr:80,dm:12,rg:750,ab:{n:"Annihilate",cd:12000,beam:9,sh:2500}},
+ {n:"Frost",c:"#6fd0ff",a:"#e8f8ff",sh:"circ",bar:2,sz:44,hp:130,sp:225,fr:120,dm:10,rg:640,ab:{n:"Cryo Pulse",cd:11000,freeze:[450,1800]}},
+ {n:"Vampire",c:"#7a0f2e",a:"#ff5c8a",sh:"tri",bar:1,sz:40,hp:110,sp:265,fr:95,dm:9,rg:620,ab:{n:"Blood Drain",cd:12000,buff:["leech"],bt:6000}},
+ {n:"Storm",c:"#e8d84a",a:"#fff59a",sh:"hex",bar:2,sz:44,hp:115,sp:235,fr:110,dm:9,rg:650,ab:{n:"Chain Lightning",cd:8000,chain:[4,18,600]}},
+ {n:"Mirage",c:"#59c9a5",a:"#c2fff0",sh:"circ",bar:1,sz:40,hp:100,sp:270,fr:100,dm:9,rg:650,ab:{n:"Mirage",cd:8000,blink:300,sh:1200,ring:[6,8,400]}},
+ {n:"Reaper",c:"#3b1f4d",a:"#c06bff",sh:"tri",bar:2,sz:40,hp:100,sp:275,fr:100,dm:10,rg:640,ab:{n:"Reap",cd:9000,dash:350,buff:["power"],bt:4000}},
+ {n:"Bastion",c:"#4c6a4c",a:"#b9e0b9",sh:"sq",bar:2,sz:56,hp:240,sp:175,fr:140,dm:11,rg:600,ab:{n:"Lockdown",cd:15000,sh:4000,freeze:[300,1000]}},
+ {n:"Comet",c:"#ff8a3d",a:"#ffe0b8",sh:"tri",bar:1,sz:38,hp:95,sp:280,fr:120,dm:14,rg:800,ab:{n:"Comet Strike",cd:9000,dash:200,shot:[90,1600]}},
+ {n:"Warden",c:"#2f8f9d",a:"#9cf1ff",sh:"hex",bar:2,sz:52,hp:210,sp:195,fr:120,dm:10,rg:620,ab:{n:"Sanctuary",cd:14000,heal:80,sh:1500}},
+ {n:"Eclipse",c:"#1a1a2e",a:"#a98bff",sh:"circ",bar:3,sz:48,hp:180,sp:230,fr:100,dm:11,rg:700,ab:{n:"Eclipse",cd:11000,beam:6,freeze:[350,1200]}},
+ {n:"Apex",c:"#ffd54a",a:"#fffbe0",sh:"hex",bar:3,sz:56,hp:280,sp:240,fr:70,dm:11,rg:760,ab:{n:"Apex Surge",cd:13000,ring:[20,12,500],chain:[3,14,500],buff:["rapid","speed"],bt:4000}}
 ];
+
+// Evolution tree: which tanks each tank can turn into. You evolve at these levels:
+const EVO_LEVELS = [2, 5, 9, 13];
+const EV = {0:[1,2,3], 1:[6,8], 2:[4,13], 3:[9,7], 6:[12,10], 8:[14,24], 4:[17,27], 13:[25,16], 9:[5,22], 7:[11,20],
+            12:[21], 10:[26], 14:[23], 24:[28], 17:[19], 27:[29], 25:[29], 16:[19], 5:[15], 22:[28], 11:[18], 20:[21]};
+for (const k in EV) TANKS[k].ev = EV[k];
 const T = p => TANKS[p.tk];
 const need = L => 30 + 15 * L;          // xp needed to go from level L to L+1
+
+function checkEvolve(p) {
+    const lvNeeded = EVO_LEVELS[p.tier];
+    p.choices = (lvNeeded !== undefined && p.lvl >= lvNeeded) ? (TANKS[p.tk].ev || []) : [];
+}
 
 function addXp(p, n) {
     if (p.lvl >= TANKS.length) return;
@@ -191,22 +216,29 @@ function addXp(p, n) {
     while (p.xp >= need(p.lvl) && p.lvl < TANKS.length) {
         p.xp -= need(p.lvl);
         p.lvl++;
-        const names = TANKS.filter(x => x.lv === p.lvl).map(x => x.n);
-        send(p, { t: "toast", text: "LEVEL " + p.lvl + "!" + (names.length ? " Unlocked: " + names.join(", ") : "") });
+        send(p, { t: "toast", text: "LEVEL " + p.lvl + "!" });
     }
+    const had = p.choices.length;
+    checkEvolve(p);
+    if (p.choices.length && !had) send(p, { t: "toast", text: "EVOLUTION READY! Choose your next tank at the top of the screen" });
 }
 
-function pickTank(p, i) {
-    if (!TANKS[i] || TANKS[i].lv > p.lvl || i === p.tk) return;
-    const old = T(p).hp;
+function pickTank(r, p, i) {
+    if (!TANKS[i] || i === p.tk) return;
+    const evolving = p.choices.includes(i);
+    if (!evolving && !p.admin) return;
+    const from = p.tk, old = T(p).hp;
     p.tk = i;
+    if (evolving) { p.tier++; p.invuln = Math.max(p.invuln, now() + 1800); }
     p.hp = Math.max(1, p.hp / old * T(p).hp);   // keep the same health percentage
     p.ult = null;
+    checkEvolve(p);
+    broadcast(r, { t: "evo", id: p.id, from, to: i });
 }
 
 function useAbility(r, p) {
     const t = now(), d = T(p), A = d.ab;
-    if (p.dead || p.ult || t - p.lastAb < A.cd) return;
+    if (p.dead || p.ult || t < p.stun || t - p.lastAb < A.cd) return;
     p.lastAb = t;
     const mv = Math.hypot(p.inp.dx, p.inp.dy) > 0.1 ? Math.atan2(p.inp.dy, p.inp.dx) : p.angle;
     const jump = (dist, a) => {
@@ -221,6 +253,24 @@ function useAbility(r, p) {
     if (A.ring) for (let k = 0; k < A.ring[0]; k++) shoot(r, p, k * 2 * Math.PI / A.ring[0], A.ring[2], A.ring[1], d.a);
     if (A.cone) for (let k = 0; k < A.cone[0]; k++) shoot(r, p, p.angle + (k / (A.cone[0] - 1) - 0.5) * A.cone[1], A.cone[3], A.cone[2], d.a);
     if (A.shot) shoot(r, p, p.angle, A.shot[1], A.shot[0], "#ffffff");
+    if (A.freeze) {   // stun every enemy close by
+        r.hits.push([Math.round(p.x), Math.round(p.y), "#9fe8ff", 30]);
+        for (const q of r.players.values()) {
+            if (q !== p && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) < A.freeze[0]) {
+                q.stun = t + A.freeze[1];
+                r.hits.push([Math.round(q.x), Math.round(q.y), "#9fe8ff", 12]);
+            }
+        }
+    }
+    if (A.chain) {    // lightning jumps to the nearest enemies
+        const near = [...r.players.values()].filter(q => q !== p && !q.dead)
+            .map(q => [Math.hypot(q.x - p.x, q.y - p.y), q]).filter(x => x[0] < A.chain[2])
+            .sort((x, y) => x[0] - y[0]).slice(0, A.chain[0]);
+        for (const [dist, q] of near) {
+            r.lasers.push([Math.round(p.x), Math.round(p.y), +Math.atan2(q.y - p.y, q.x - p.x).toFixed(3), Math.round(dist), "#ffee66", p.id]);
+            hurt(r, q, A.chain[1], p);
+        }
+    }
     if (A.beam) p.ult = { start: t, angle: p.angle, nd: t + 1150, ex: false, x: 0, y: 0, dm: A.beam };
 }
 
@@ -243,11 +293,13 @@ function addPlayer(r, ws, name) {
         id: r.next++, ws, name: name.slice(0, 14) || "Player", ...spot(r, 500),
         angle: 0, hp: 100, dead: false, respawnAt: 0, invuln: now() + 2000,
         lastShot: 0, lastAb: -1e9, lastHit: -1e9, ult: null, tk: 0, xp: 0,
+        tier: 0, choices: [], admin: false, god: false, tries: 0, stun: 0,
         lvl: Math.min(20, +process.env.START_LEVEL || 1),
         kills: 0, deaths: 0, points: 0, boosts: {}, q: null, lock: 0,
         inp: { dx: 0, dy: 0, a: 0, f: false, s: false }
     };
     r.players.set(p.id, p);
+    checkEvolve(p);
     return p;
 }
 
@@ -260,10 +312,13 @@ function ray(sx, sy, a, len, t, rad) {
 }
 
 function hurt(r, t, dmg, by) {
-    if (t.dead || now() < t.invuln) return;
+    if (t.dead || t.god || now() < t.invuln) return;
     t.hp = Math.max(0, t.hp - dmg);
     t.lastHit = now();
-    if (by && by !== t) addXp(by, dmg * 0.5);
+    if (by && by !== t) {
+        addXp(by, dmg * 0.5);
+        if (boosted(by, "leech")) by.hp = Math.min(T(by).hp, by.hp + dmg * 0.6);   // Vampire: heal when hitting
+    }
     r.hits.push([Math.round(t.x), Math.round(t.y), "#55faff", 8]);
     if (t.hp <= 0) {
         t.dead = true; t.ult = null; t.respawnAt = now() + 3000; t.deaths++;
@@ -348,6 +403,7 @@ function tick(r, dt) {
             if (t >= p.respawnAt) Object.assign(p, spot(r, 500), { hp: T(p).hp, dead: false, invuln: t + 2000 });
             continue;
         }
+        if (t < p.stun) { p.angle = p.inp.a; continue; }   // frozen: cannot move or shoot
         const d = T(p), i = p.inp, l = Math.hypot(i.dx, i.dy), k = l > 1 ? 1 / l : 1;
         const speed = d.sp * (boosted(p, "speed") ? 1.4 : 1);
         p.x = clamp(p.x + i.dx * k * speed * dt, 25, 2975);
@@ -385,7 +441,7 @@ function snapshot(r) {
     for (const p of P) {
         send(p, { ...shared, me: {
             sp: T(p).sp * (boosted(p, "speed") ? 1.4 : 1), pts: p.points, k: p.kills, dt: p.deaths,
-            la: p.lastAb, ra: p.respawnAt, xp: Math.floor(p.xp), need: need(p.lvl), lv: p.lvl,
+            la: p.lastAb, ra: p.respawnAt, ch: p.choices, ad: p.admin ? 1 : 0, gd: p.god ? 1 : 0, xp: Math.floor(p.xp), need: need(p.lvl), lv: p.lvl,
             b: Object.entries(p.boosts).filter(([, e]) => e > t)
                 .map(([id, e]) => [BOOSTS.find(b => b.id === id).name, e])
         } });
@@ -402,13 +458,8 @@ setInterval(() => {
 // ---------- web server ----------
 
 const server = http.createServer((req, res) => {
-    const url = (req.url || "/").split("?")[0];
-    const isConfig = url === "/config.js";
-    const file = path.join(__dirname, isConfig ? "config.js" : "index.html");
-    fs.readFile(file, (err, data) => {
-        res.writeHead(err ? 500 : 200, {
-            "Content-Type": isConfig ? "application/javascript; charset=utf-8" : "text/html; charset=utf-8"
-        });
+    fs.readFile(path.join(__dirname, "public", "index.html"), (err, data) => {
+        res.writeHead(err ? 500 : 200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(data);
     });
 });
@@ -427,7 +478,7 @@ wss.on("connection", ws => {
             r = getRoom(id);
             if (r.players.size >= MAX_PLAYERS) { ws.send(JSON.stringify({ t: "full" })); return; }
             p = addPlayer(r, ws, String(m.name || ""));
-            send(p, { t: "welcome", id: p.id, tanks: TANKS });
+            send(p, { t: "welcome", id: p.id, tanks: TANKS, evl: EVO_LEVELS });
             if (!r.round) startRound(r); else giveQuestion(p, r.round.deadline);
         } else if (p && m.t === "in") {
             p.inp = { dx: clamp(+m.dx || 0, -1, 1), dy: clamp(+m.dy || 0, -1, 1),
@@ -435,7 +486,23 @@ wss.on("connection", ws => {
         } else if (p && m.t === "ult") {
             useAbility(r, p);
         } else if (p && m.t === "tank") {
-            pickTank(p, +m.i);
+            pickTank(r, p, +m.i);
+        } else if (p && m.t === "admin") {
+            const h = x => crypto.createHash("sha256").update(String(x)).digest();
+            if (p.tries >= 5) return;
+            if (crypto.timingSafeEqual(h(m.key), h(ADMIN_KEY))) {
+                p.admin = true;
+                send(p, { t: "admin" });
+                send(p, { t: "toast", text: "ADMIN ENABLED" });
+            } else {
+                p.tries++;
+                send(p, { t: "toast", text: "Wrong admin key (" + (5 - p.tries) + " tries left)" });
+            }
+        } else if (p && p.admin && m.t === "adm") {
+            if (m.c === "xp") addXp(p, 500);
+            else if (m.c === "max") { p.lvl = TANKS.length; p.xp = 0; checkEvolve(p); }
+            else if (m.c === "god") { p.god = !p.god; send(p, { t: "toast", text: "God mode " + (p.god ? "ON" : "OFF") }); }
+            else if (m.c === "heal") p.hp = T(p).hp;
         } else if (p && m.t === "ans") {
             answer(r, p, +m.i);
         }
