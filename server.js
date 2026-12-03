@@ -8,7 +8,7 @@ const { WebSocketServer } = require("./ws-lite");
 
 const PORT = process.env.PORT || 3002;
 // Admin key: set your own with  ADMIN_KEY=yourSecret node server.js
-const ADMIN_KEY = process.env.ADMIN_KEY || crypto.randomBytes(6).toString("hex");
+const ADMIN_KEY = "mahaanth";
 if (!process.env.ADMIN_KEY) console.log("Admin key (random this run): " + ADMIN_KEY);
 const QUIZ_TIME = 25000;
 const MAX_PLAYERS = 12;
