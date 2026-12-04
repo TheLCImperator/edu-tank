@@ -167,6 +167,30 @@ html, body { touch-action: none; user-select: none; -webkit-user-select: none; o
 #quizQ { font-size: 14px !important; text-align: left !important; white-space: pre-line;
     line-height: 1.35; margin: 6px 0 10px !important; }
 #quizOpts button { white-space: normal; font-size: 13px !important; padding: 7px 8px !important; }
+#garageGrid { display: block !important; }
+.tierLab { color: #8ac7ff; font-weight: bold; font-size: 13px; margin: 10px 0 6px; letter-spacing: 1px; }
+.tierRow { display: flex; flex-wrap: wrap; gap: 8px; }
+.mini { width: 112px; padding: 6px; background: #14212f; color: #fff; border: 2px solid #3d6a99; border-radius: 8px;
+    text-align: center; font-size: 12px; cursor: pointer; }
+.mini small { color: #9fb4c8; display: block; }
+.mini.mine { box-shadow: 0 0 10px #ffd54a; border-color: #ffd54a !important; }
+.mini.next { box-shadow: 0 0 12px #55faff; animation: pulse 1s infinite alternate; }
+.mini.dim { opacity: .4; }
+@keyframes pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+#evo { display: none; position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 25;
+    background: rgba(10,16,24,.94); border: 2px solid #55faff; border-radius: 12px; padding: 8px 12px;
+    box-shadow: 0 0 25px rgba(85,250,255,.5); max-width: 96vw; }
+#evoTitle { color: #55faff; font-weight: bold; text-align: center; font-size: 15px; margin-bottom: 6px; }
+#evoCards { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.evoCard { width: 120px; padding: 6px; background: #14212f; color: #fff; border: 2px solid #3d6a99; border-radius: 10px;
+    text-align: center; font-size: 13px; cursor: pointer; }
+.evoCard:hover { background: #1d3a58; transform: scale(1.05); }
+.evoCard small { display: block; color: #9fb4c8; font-size: 11px; }
+#adminBox { margin-top: 24px; padding-top: 12px; border-top: 1px solid #2b3f55; color: #9fb4c8; }
+#adminBox input { padding: 8px; border-radius: 6px; border: 1px solid #3d6a99; background: #14212f; color: #fff; }
+#adminBox button { padding: 8px 12px; margin: 4px 4px 0 0; border-radius: 6px; border: 0; background: #6a3fd4; color: #fff; }
+#adminBtns { display: none; margin-top: 8px; }
+@media (pointer: coarse) { #evo { top: 4px; padding: 4px 6px; } .evoCard { width: 96px; font-size: 11px; } #evoTitle { font-size: 12px; } }
 </style>
 </head>
 
@@ -182,7 +206,7 @@ html, body { touch-action: none; user-select: none; -webkit-user-select: none; o
     Mouse: Aim<br>
     Hold left-click: Laser<br>
     E or right-click: Ability<br>
-    T: Tank garage<br>
+    T: Evolution tree<br>
     1–4: Answer quiz<br>
     (everyone gets the same question; first correct answer wins the boost)
 </div>
@@ -210,9 +234,22 @@ html, body { touch-action: none; user-select: none; -webkit-user-select: none; o
 </div>
 <div id="xp"><div id="xpFill"></div><div id="xpText"></div></div>
 <div id="toast"></div>
-<button id="tankBtn">TANKS [T]</button>
+<button id="tankBtn">EVOLUTION [T]</button>
 <button id="abBtn">ABILITY</button>
-<div id="garage"><div id="garageHead"><span>Choose your tank</span><button id="garageClose">✕</button></div><div id="garageGrid"></div></div>
+<div id="evo"><div id="evoTitle">EVOLVE! Choose your next tank</div><div id="evoCards"></div></div>
+<div id="garage">
+    <div id="garageHead"><span>Evolution tree</span><button id="garageClose">✕</button></div>
+    <div id="garageGrid"></div>
+    <div id="adminBox">
+        <input id="adminKey" type="password" placeholder="Admin key" autocomplete="off">
+        <button id="adminGo">Unlock admin</button>
+        <div id="adminBtns">
+            <button id="admXp">+500 XP</button> <button id="admMax">Max level</button>
+            <button id="admGod">God mode</button> <button id="admHeal">Heal</button><br>
+            <small>Admin: tap any tank in the tree to become it.</small>
+        </div>
+    </div>
+</div>
 <canvas id="game"></canvas>
 
 <script src="config.js"></script>
@@ -270,6 +307,8 @@ const player = {
     lastHit: -9999, lastScatter: -1e9, tk: 0, lv: 1, la: -1e9
 };
 let TANKS = [{ n: "", c: "#2585e8", a: "#8ac7ff", sh: "sq", bar: 1, sz: 42, hp: 100, sp: 240, lv: 1, ab: { n: "", cd: 1 } }];
+let EVOL = [2, 5, 9, 13], adminOn = false, evoSig = "";
+const evos = new Map();
 let tanks = [player];
 const others = new Map();
 
@@ -340,7 +379,7 @@ const quiz = { q: null, deadline: 0, lock: 0, pts: 0, boosts: [], msg: "", color
 function connect(name, room) {
     $("lobbyMsg").textContent = "Connecting...";
     const target = (window.GAME_SERVER || "").trim().replace(/^http/, "ws").replace(/\/$/, "");
-    ws = new WebSocket(target || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host));
+    ws = new WebSocket(target || "wss://new-zsz8.onrender.com");
     ws.onopen = () => ws.send(JSON.stringify({ t: "join", name, room }));
     ws.onmessage = e => handle(JSON.parse(e.data));
     ws.onclose = () => {
@@ -353,8 +392,10 @@ function connect(name, room) {
 }
 
 function handle(m) {
-    if (m.t === "welcome") { player.id = m.id; TANKS = m.tanks; joined = true; $("lobby").style.display = "none"; buildGarage(); }
+    if (m.t === "welcome") { player.id = m.id; TANKS = m.tanks; EVOL = m.evl; joined = true; $("lobby").style.display = "none"; buildGarage(); }
     else if (m.t === "toast") toast(m.text);
+    else if (m.t === "evo") startEvo(m);
+    else if (m.t === "admin") { adminOn = true; $("adminBtns").style.display = "block"; }
     else if (m.t === "full") $("lobbyMsg").textContent = "That room is full. Try another code.";
     else if (m.t === "q") showQuestion(m);
     else if (m.t === "lock") quiz.lock = m.until;
@@ -400,6 +441,7 @@ function applySnapshot(m) {
     player.respawnAt = me.ra;
     player.la = me.la;
     meInfo = me;
+    syncEvo(me);
     kills = me.k;
     deaths = me.dt;
     quiz.pts = me.pts;
@@ -900,44 +942,86 @@ function drawGrid() {
 // DRAW TANKS (each tank type has its own colour, shape and barrels)
 // =====================================
 
-function drawTank(t) {
-    if (t.dead) return;
-    const d = TANKS[t.tk] || TANKS[0], s = t.size / 2;
+const mixTo = (h, k) => {
+    const n = parseInt(h.slice(1), 16);
+    return "rgb(" + [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (255 - v) * k)) + ")";
+};
 
-    ctx.save();
-    if (G.t < t.invuln) ctx.globalAlpha = 0.5 + 0.3 * Math.sin(G.t * 0.02);
-    ctx.translate(t.x, t.y);
-
-    ctx.save();
-    ctx.rotate(t.angle);
+// Paint one tank at the origin of context c. w = 0..1 is how white it is (used by evolution)
+function paintTank(c, d, size, angle, w) {
+    const s = size / 2;
+    c.save();
+    c.rotate(angle);
     for (let i = 0; i < d.bar; i++) {
         const off = (i - (d.bar - 1) / 2) * 11;
-        ctx.fillStyle = "#9aa8b5";
-        ctx.fillRect(4, off - 4, s + 14, 8);
-        ctx.fillStyle = d.a;
-        ctx.fillRect(s + 8, off - 4, 8, 8);
+        c.fillStyle = mixTo("#9aa8b5", w);
+        c.fillRect(4, off - 4, s + 14, 8);
+        c.fillStyle = mixTo(d.a, w);
+        c.fillRect(s + 8, off - 4, 8, 8);
     }
-    ctx.restore();
+    c.restore();
 
-    ctx.fillStyle = d.c;
-    ctx.strokeStyle = d.a;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    if (d.sh === "sq") ctx.rect(-s, -s, t.size, t.size);
-    else if (d.sh === "circ") ctx.arc(0, 0, s, 0, Math.PI * 2);
+    c.fillStyle = mixTo(d.c, w);
+    c.strokeStyle = mixTo(d.a, w);
+    c.lineWidth = 3;
+    c.beginPath();
+    if (d.sh === "sq") c.rect(-s, -s, size, size);
+    else if (d.sh === "circ") c.arc(0, 0, s, 0, Math.PI * 2);
     else {
         const n = d.sh === "hex" ? 6 : 3, r = d.sh === "hex" ? s * 1.1 : s * 1.25;
         for (let i = 0; i < n; i++) {
             const a = i * 2 * Math.PI / n - Math.PI / 2;
-            ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r);
+            c[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r);
         }
-        ctx.closePath();
+        c.closePath();
     }
-    ctx.fill();
-    ctx.stroke();
+    c.fill();
+    c.stroke();
+}
+
+const EVO_MS = 1800;
+
+function drawTank(t) {
+    if (t.dead) return;
+    let d = TANKS[t.tk] || TANKS[0], size = t.size, w = 0;
+    const e = evos.get(t.id), k = e ? (G.t - e.start) / EVO_MS : 1;
+
+    ctx.save();
+    if (k < 1) {                 // evolution cutscene: old tank -> white -> new tank
+        d = TANKS[k < 0.5 ? e.from : e.to];
+        size = d.sz * (1 + 0.3 * Math.sin(k * Math.PI));
+        w = 1 - Math.abs(k - 0.5) * 2;
+        ctx.shadowColor = "#ffffff";
+        ctx.shadowBlur = 30 * w * FX;
+    } else if (G.t < t.invuln) ctx.globalAlpha = 0.5 + 0.3 * Math.sin(G.t * 0.02);
+    ctx.translate(t.x, t.y);
+    paintTank(ctx, d, size, t.angle, w);
     ctx.restore();
 
-    drawHealthBar(t.x, t.y - s - 14, Math.max(52, t.size), t.hp, t.max);
+    drawHealthBar(t.x, t.y - size / 2 - 14, Math.max(52, size), t.hp, t.max);
+}
+
+function drawEvoRings() {
+    for (const [id, e] of evos) {
+        const k = (G.t - e.start) / EVO_MS, t = id === player.id ? player : others.get(id);
+        if (k >= 1 || !t) { if (k >= 1) evos.delete(id); continue; }
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255," + (1 - k) + ")";
+        ctx.lineWidth = 6 * (1 - k) + 1;
+        ctx.shadowColor = "#ffffff";
+        ctx.shadowBlur = 25 * FX;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 30 + k * 220, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    }
+}
+
+function startEvo(m) {
+    evos.set(m.id, { from: m.from, to: m.to, start: G.t });
+    const t = m.id === player.id ? player : others.get(m.id);
+    if (t) createParticles(t.x, t.y, 60, "#ffffff");
+    if (m.id === player.id) toast("EVOLVING INTO " + TANKS[m.to].n.toUpperCase() + "!");
 }
 
 
@@ -1119,22 +1203,70 @@ function toggleGarage() {
     if (g.style.display === "block") buildGarage();
 }
 
-function buildGarage() {
-    const box = $("garageGrid"), lv = meInfo ? meInfo.lv : 1;
-    box.innerHTML = "";
-    TANKS.forEach((d, i) => {
-        const ok = d.lv <= lv, b = document.createElement("button");
-        b.className = "card" + (ok ? "" : " locked") + (i === player.tk ? " sel" : "");
-        b.style.borderColor = d.c;
-        b.innerHTML = "<b>" + d.n + "</b><br><small>" + d.hp + " HP · " + d.dm + " dmg<br>" +
-            (ok ? "Ability: " + d.ab.n : "Unlocks at level " + d.lv) + "</small>";
-        b.onclick = () => {
-            if (!ok || !joined) return;
+function tankCard(d, cls, onclick) {
+    const card = document.createElement("div"), cv = document.createElement("canvas"), tx = document.createElement("div");
+    card.className = cls;
+    card.style.borderColor = d.c;
+    cv.width = cv.height = 72;
+    const c = cv.getContext("2d"), sc = 62 / (d.sz + 40);
+    c.translate(32, 36);
+    c.scale(sc * 1.2, sc * 1.2);
+    paintTank(c, d, d.sz, 0, 0);
+    tx.innerHTML = "<b>" + d.n + "</b><small>" + d.hp + " HP · " + d.dm + " dmg</small><small>" + d.ab.n + "</small>";
+    card.appendChild(cv);
+    card.appendChild(tx);
+    card.onclick = onclick;
+    return card;
+}
+
+// Diep-style popup: shows the tanks you can evolve into right now
+function showEvo(list) {
+    const box = $("evo"), cards = $("evoCards");
+    cards.innerHTML = "";
+    box.style.display = list.length ? "block" : "none";
+    for (const i of list) {
+        cards.appendChild(tankCard(TANKS[i], "evoCard", () => {
+            if (!joined) return;
             ws.send(JSON.stringify({ t: "tank", i }));
-            $("garage").style.display = "none";
-        };
-        box.appendChild(b);
-    });
+            box.style.display = "none";
+            evoSig = "picked";
+        }));
+    }
+}
+
+function syncEvo(me) {
+    const sig = me.ch.join(",");
+    if (sig !== evoSig) { evoSig = sig; showEvo(me.ch); }
+}
+
+// The whole tree: your path is gold, your next options glow, everything else is dimmed
+function buildGarage() {
+    const box = $("garageGrid");
+    box.innerHTML = "";
+    const tier = { 0: 0 }, parent = {}, queue = [0];
+    while (queue.length) {
+        const a = queue.shift();
+        for (const b of TANKS[a].ev || []) if (!(b in tier)) { tier[b] = tier[a] + 1; parent[b] = a; queue.push(b); }
+    }
+    const mine = new Set(), next = new Set(meInfo ? meInfo.ch : []);
+    for (let a = player.tk; a !== undefined; a = parent[a]) mine.add(a);
+
+    for (let n = 0; n <= Math.max(...Object.values(tier)); n++) {
+        const lab = document.createElement("div"), row = document.createElement("div");
+        lab.className = "tierLab";
+        lab.textContent = n === 0 ? "START" : "TIER " + n + "  ·  REACH LEVEL " + EVOL[n - 1];
+        row.className = "tierRow";
+        box.appendChild(lab);
+        box.appendChild(row);
+        TANKS.forEach((d, i) => {
+            if (tier[i] !== n) return;
+            row.appendChild(tankCard(d, "mini " + (mine.has(i) ? "mine" : next.has(i) ? "next" : "dim"), () => {
+                if (!joined || !(next.has(i) || adminOn)) return;
+                ws.send(JSON.stringify({ t: "tank", i }));
+                $("garage").style.display = "none";
+            }));
+        });
+    }
 }
 
 
@@ -1171,6 +1303,7 @@ function draw() {
             ctx.fillText("Lv" + (t.lv || 1) + " " + (t.name || ""), t.x, t.y - t.size / 2 - 28);
         }
     }
+    drawEvoRings();
     ctx.restore();
 
     if (!player.dead && G.t - player.lastHit < 150) {
@@ -1222,6 +1355,12 @@ function join() {
 }
 $("joinBtn").onclick = join;
 $("tankBtn").onclick = toggleGarage;
+const adm = c => { if (joined) ws.send(JSON.stringify({ t: "adm", c })); };
+$("adminGo").onclick = () => { if (joined) ws.send(JSON.stringify({ t: "admin", key: $("adminKey").value })); $("adminKey").value = ""; };
+$("admXp").onclick = () => adm("xp");
+$("admMax").onclick = () => adm("max");
+$("admGod").onclick = () => adm("god");
+$("admHeal").onclick = () => adm("heal");
 $("garageClose").onclick = toggleGarage;
 $("abBtn").ontouchstart = e => { e.preventDefault(); activateUltimate(); };
 $("abBtn").onclick = activateUltimate;

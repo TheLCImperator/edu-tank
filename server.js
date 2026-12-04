@@ -4,11 +4,12 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const db = require("./db");
 const { WebSocketServer } = require("./ws-lite");
 
 const PORT = process.env.PORT || 3002;
 // Admin key: set your own with  ADMIN_KEY=yourSecret node server.js
-const ADMIN_KEY = "mahaanth";
+const ADMIN_KEY = process.env.ADMIN_KEY || crypto.randomBytes(6).toString("hex");
 if (!process.env.ADMIN_KEY) console.log("Admin key (random this run): " + ADMIN_KEY);
 const QUIZ_TIME = 25000;
 const MAX_PLAYERS = 12;
@@ -516,3 +517,4 @@ wss.on("connection", ws => {
 });
 
 server.listen(PORT, () => console.log("Laser Tag server running on port " + PORT));
+db.init();   // optional: the game still runs if the database is unavailable

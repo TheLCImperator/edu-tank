@@ -1,0 +1,16 @@
+# Put this file in htdocs (next to the "public" folder) on InfinityFree.
+# It makes https://lasertanks.gt.tc/ open public/index.html.
+# Every request is sent into the public folder, so server.js, README.md
+# and the other files next to it cannot be downloaded.
+
+Options -Indexes
+DirectoryIndex index.html
+
+RewriteEngine On
+
+# Optional: force https (only remove the # signs if SSL works on your domain)
+# RewriteCond %{HTTPS} off
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+RewriteCond %{REQUEST_URI} !^/public/
+RewriteRule ^(.*)$ public/$1 [L]
